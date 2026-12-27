@@ -28,6 +28,8 @@ class Atalho : TileService() {
         if (Servico.podeMudarSozinho(this)) {
             val ligar = !Servico.ligado(this)
             if (Servico.mudar(this, ligar)) {
+                // O JV escolheu à mão: a vigia do banco não mexe mais.
+                Config.marcarDesligadoPeloBanco(this, false)
                 pintar(ligar)
                 val msg = if (ligar) "Sem Reels ligado." else "Sem Reels desligado. Pode abrir o banco."
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

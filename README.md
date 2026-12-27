@@ -11,6 +11,10 @@ amigos mandam no chat.
 - Versão 0.3: botão **Sem Reels no painel de atalhos rápidos**. Bancos como o Nubank não abrem
   com um serviço de Acessibilidade de fora da Play Store ligado; um toque no botão desliga o
   serviço, e outro abre direto o interruptor para religar.
+- Versão 0.4: **desliga sozinho quando o Nubank abre e religa quando ele fecha** (`Banco.kt`,
+  `VigiaBanco.kt`, `Saida.kt`). Precisa do "Acesso ao uso" e de uma permissão dada uma vez pelo
+  computador: `adb shell pm grant io.github.jvhubert.semreels android.permission.WRITE_SECURE_SETTINGS`.
+  Nada da tela do banco é lido. `emulador.yml` testa isso num Android virtual, com um banco de mentira.
 - Os nomes internos das telas do Instagram ficam em `app/src/main/assets/regras.json`.
 - Modo detetive (escondido no fim da tela): grava como as telas são montadas, sem textos e sem
   mensagens, para recalibrar quando o Instagram mudar. `ferramentas/reduzir_gravacao.py`

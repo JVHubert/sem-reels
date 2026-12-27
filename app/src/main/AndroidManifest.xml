@@ -10,9 +10,19 @@
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- Saber quando o Nubank saiu da frente, para religar (liberada em "Acesso ao uso"). -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- Para abrir o Instagram e ler a versão dele. -->
     <queries>
         <package android:name="com.instagram.android" />
+        <package android:name="com.nu.production" />
         <!-- Para o botão do painel achar a tela com o interruptor do Sem Reels. -->
         <intent>
             <action android:name="android.settings.ACCESSIBILITY_DETAILS_SETTINGS" />
@@ -36,7 +46,35 @@
             </intent-filter>
         </activity>
 
-        <!-- O serviço de Acessibilidade. Só recebe eventos do Instagram (ver res/xml/servico.xml). -->
+        <!-- O ícone "Nubank" da tela inicial: desliga o serviço e abre o banco. -->
+        <activity
+            android:name=".AbrirBanco"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Transparente" />
+
+        <!-- Só roda com o banco aberto, para religar o Sem Reels quando ele fechar. -->
+        <service
+            android:name=".VigiaBanco"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Religar o bloqueio quando o app do banco sai da frente" />
+        </service>
+
+        <receiver
+            android:name=".Retorno"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- O serviço de Acessibilidade. Só recebe eventos do Instagram e do Nubank (ver res/xml/servico.xml). -->
         <service
             android:name=".Servico"
             android:exported="true"

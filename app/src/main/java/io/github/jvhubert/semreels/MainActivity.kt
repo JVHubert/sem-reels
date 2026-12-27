@@ -1,11 +1,13 @@
 package io.github.jvhubert.semreels
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.StatusBarManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
@@ -77,6 +79,11 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onRequestPermissionsResult(codigo: Int, permissoes: Array<String>, respostas: IntArray) {
+        super.onRequestPermissionsResult(codigo, permissoes, respostas)
+        montar()
+    }
+
     override fun onNewIntent(novo: Intent) {
         super.onNewIntent(novo)
         setIntent(novo)
@@ -100,6 +107,7 @@ class MainActivity : Activity() {
         // Durante a pausa, a tela se atualiza sozinha para mostrar quando ela acaba.
         mao.removeCallbacks(atualizar)
         if (Config.pausado(this)) mao.postDelayed(atualizar, 15_000)
+        if (Config.desligadoPeloBanco(this)) mao.postDelayed(atualizar, 2_000)
 
         conteudo.removeAllViews()
         val ligado = servicoLigado()
@@ -122,6 +130,10 @@ class MainActivity : Activity() {
             )
         } else {
             texto("Bloqueio desligado", 24f, TEXTO, negrito = true, topo = 16)
+            if (Config.desligadoPeloBanco(this)) {
+                texto("Por causa do Nubank. Volta sozinho em até 30 segundos.", 16f, TEXTO_2)
+                botao("Religar agora", principal = true) { Banco.religar(this); montar() }
+            }
         }
 
         titulo("1. Ligue o serviço", feito = ligado)
@@ -193,23 +205,64 @@ class MainActivity : Activity() {
         texto("Versão $versao", 13f, TEXTO_2, topo = 32)
     }
 
-    /** Nubank e outros bancos não abrem com o serviço ligado: o botão do painel ([Atalho]) resolve rápido. */
+    /** Nubank: desliga e religa sozinho ([Banco]). Outros bancos: o botão do painel ([Atalho]). */
     private fun banco() {
-        titulo("Banco não abre?", feito = false)
-        texto(
-            "O Nubank e outros bancos não abrem com o Sem Reels ligado. Use o botão Sem Reels no painel " +
-                "que desce do topo da tela para desligar e, depois do banco, religar.",
-            16f, TEXTO_2,
-        )
-        if (Servico.podeMudarSozinho(this)) {
-            texto("Um toque liga, outro desliga. A permissão do computador já está dada.", 16f, DESTAQUE)
-        } else {
+        titulo("Nubank", feito = Banco.pronto(this) && Config.bancoAutomatico(this))
+        if (!Servico.podeMudarSozinho(this)) {
             texto(
-                "Para religar também num toque só, sem aviso, é preciso liberar uma permissão uma vez, " +
-                    "com o celular ligado no computador.",
+                "O Nubank pode não abrir com o Sem Reels ligado. Para ele se desligar e religar sozinho, é " +
+                    "preciso liberar uma permissão uma vez, com o celular ligado no computador. " +
+                    "Até lá, use o botão Sem Reels no painel que desce do topo da tela.",
                 16f, TEXTO_2,
             )
+        } else if (!Banco.temAcessoAoUso(this)) {
+            texto(
+                "Falta um passo para o Sem Reels se desligar quando o Nubank abre e religar quando ele fecha: " +
+                    "toque no botão, escolha Sem Reels e ligue. É assim que ele sabe que você saiu do banco.",
+                16f, TEXTO_2,
+            )
+            botao("Liberar o acesso ao uso", principal = true) { abrirAcessoAoUso() }
+        } else {
+            texto(
+                "O Sem Reels se desliga quando o Nubank abre e religa 30 segundos depois que você sai, ou na hora " +
+                    "se você abrir o Instagram. Ele não lê nada da tela do banco.",
+                16f, TEXTO_2,
+            )
+            val chave = Switch(this).apply {
+                text = "Desligar sozinho no Nubank"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                setTextColor(TEXTO)
+                isChecked = Config.bancoAutomatico(this@MainActivity)
+                setOnCheckedChangeListener { _, marcado ->
+                    Config.mudarBancoAutomatico(this@MainActivity, marcado)
+                    montar()
+                }
+            }
+            conteudo.addView(chave, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                texto("Com a notificação, você vê quando ele está desligado e pode religar na hora.", 16f, TEXTO_2)
+                botao("Permitir a notificação", principal = false) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+                }
+            }
+            texto(
+                "Se o Nubank ainda reclamar, use este ícone para abrir o banco: ele desliga o Sem Reels antes.",
+                16f, TEXTO_2, topo = 16,
+            )
+            botao("Pôr o ícone do Nubank na tela inicial", principal = false) {
+                if (!AbrirBanco.criarIcone(this)) {
+                    Toast.makeText(this, "Não deu. O Nubank está instalado neste celular?", Toast.LENGTH_LONG).show()
+                }
+            }
         }
+
+        titulo("Outros bancos", feito = false)
+        texto(
+            "Desligue e religue pelo botão Sem Reels, no painel que desce do topo da tela.",
+            16f, TEXTO_2,
+        )
         if (Build.VERSION.SDK_INT >= 33) {
             botao("Pôr o botão no painel", principal = false) { pedirBotaoNoPainel() }
         } else {
@@ -217,6 +270,15 @@ class MainActivity : Activity() {
                 "Para pôr o botão: desça o painel duas vezes, toque no lápis (Editar) e arraste o Sem Reels para cima.",
                 16f, TEXTO_2,
             )
+        }
+    }
+
+    /** Abre direto a linha do Sem Reels; se o aparelho não deixar, a lista de apps. */
+    private fun abrirAcessoAoUso() {
+        try {
+            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        } catch (_: RuntimeException) {
+            abrir(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         }
     }
 

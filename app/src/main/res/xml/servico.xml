@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  packageNames: o serviço só enxerga o Instagram. Nada de outros apps chega até ele.
+  packageNames: o serviço só recebe avisos do Instagram e do Nubank. Do Nubank, só usa "abriu",
+  para se desligar (Banco.kt); a tela do banco nunca é lida.
   flagIncludeNotImportantViews: no modo detetive queremos ver a árvore inteira da tela.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
@@ -11,4 +12,4 @@
     android:description="@string/servico_descricao"
     android:isAccessibilityTool="false"
     android:notificationTimeout="100"
-    android:packageNames="com.instagram.android" />
+    android:packageNames="com.instagram.android,com.nu.production" />

@@ -6,4 +6,6 @@
         <item name="android:navigationBarColor">@color/fundo</item>
         <item name="android:colorAccent">@color/destaque</item>
     </style>
+    <!-- AbrirBanco: não mostra nada, só passa para o Nubank. -->
+    <style name="Transparente" parent="android:Theme.Translucent.NoTitleBar" />
 </resources>

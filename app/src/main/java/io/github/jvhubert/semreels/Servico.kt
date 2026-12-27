@@ -21,7 +21,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * O serviço de Acessibilidade. Só recebe eventos do Instagram (res/xml/servico.xml).
+ * O serviço de Acessibilidade. Só recebe eventos do Instagram e do Nubank (res/xml/servico.xml).
+ * Do Nubank, usa só o aviso de que abriu, para se desligar ([Banco]).
  * Olha a tela, pergunta ao [Decisor] o que fazer e faz: volta, vai para o Início ou cobre a grade.
  * Enquanto uma gravação do modo detetive está aberta, o bloqueio pausa e o serviço só grava.
  */
@@ -51,6 +52,13 @@ class Servico : AccessibilityService() {
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         if (!pronto) return
+        if (e.packageName?.toString() == Banco.PACOTE) {
+            // Só a janela abrindo conta. O resto pode chegar com o banco já em segundo plano.
+            if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && Config.bancoAutomatico(this)) {
+                Banco.desligar(this)
+            }
+            return
+        }
         val g = Detetive.atual
         if (g != null) {
             capa.tirar()
