@@ -15,6 +15,8 @@ amigos mandam no chat.
   `VigiaBanco.kt`, `Saida.kt`). Precisa do "Acesso ao uso" e de uma permissão dada uma vez pelo
   computador: `adb shell pm grant io.github.jvhubert.semreels android.permission.WRITE_SECURE_SETTINGS`.
   Nada da tela do banco é lido. `emulador.yml` testa isso num Android virtual, com um banco de mentira.
+- Versão 0.5: **destrava sozinho o Reel do chat que abre parado**. É um defeito do Instagram (visto na 452,
+  até com o Sem Reels desligado); o vídeo só toca depois de passar para o próximo e voltar, e o app faz isso.
 - Os nomes internos das telas do Instagram ficam em `app/src/main/assets/regras.json`.
 - Modo detetive (escondido no fim da tela): grava como as telas são montadas, sem textos e sem
   mensagens, para recalibrar quando o Instagram mudar. `ferramentas/reduzir_gravacao.py`

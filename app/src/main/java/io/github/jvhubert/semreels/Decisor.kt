@@ -1,6 +1,9 @@
 package io.github.jvhubert.semreels
 
-enum class Acao { NADA, IR_PARA_INICIO, VOLTAR }
+/**
+ * [DESTRAVAR]: arrastar para o próximo Reel e voltar. [RETORNAR]: só a volta, porque a pessoa já arrastou.
+ */
+enum class Acao { NADA, IR_PARA_INICIO, VOLTAR, DESTRAVAR, RETORNAR }
 
 enum class Lugar { CONVERSA, PERFIL, STORIES, EXPLORAR, FEED, DESCONHECIDO }
 
@@ -15,6 +18,9 @@ data class Resposta(val acao: Acao, val capa: Caixa?)
  *   outro lugar (chat, perfil, feed, stories): toca, mas passar para o próximo volta.
  * - Grade de vídeos de desconhecidos: coberta pela capa, que engole os toques.
  * - Prévia do toque longo: se abrir mesmo assim, fecha.
+ * - Reel do chat que abre parado (defeito do Instagram 452, que acontece até com o Sem Reels
+ *   desligado): só toca depois de passar para o próximo e voltar. O serviço faz isso uma vez por
+ *   Reel aberto ([semSom]); se a pessoa arrastar antes, só a volta é feita.
  */
 class Decisor(private val r: Regras) {
     var origem = Lugar.DESCONHECIDO
@@ -23,6 +29,14 @@ class Decisor(private val r: Regras) {
         private set
     private var visualizadorAberto = false
     private var paginaInicial: Int? = null
+    private var paginaAtual: Int? = null
+
+    /** A página avisada enquanto o visualizador abria, quando a tela ainda mostrava a anterior. */
+    private var paginaAoAbrir: Int? = null
+    private var paginaAoAbrirEm = 0L
+    private var ouviuSom = false
+    private var jaDestravou = false
+    private var destravando = false
     private var ultimoBloqueio = Long.MIN_VALUE / 2
 
     fun olhar(t: Tela, agora: Long): Resposta {
@@ -38,7 +52,7 @@ class Decisor(private val r: Regras) {
         }
         visualizadorAberto = false
         reelLiberado = false
-        paginaInicial = null
+        esquecerPaginas()
 
         // Telas de passagem (vazias, animação) não apagam de onde a pessoa veio.
         val lugar = lugar(t)
@@ -52,21 +66,69 @@ class Decisor(private val r: Regras) {
     /** O visualizador avisou que está mostrando o Reel número [pagina]. */
     fun paginaDoVisualizador(pagina: Int, agora: Long): Acao {
         if (!visualizadorAberto) {
-            val acao = abriu(agora)
-            if (reelLiberado) paginaInicial = pagina
-            return acao
+            paginaAoAbrir = pagina
+            paginaAoAbrirEm = agora
+            return abriu(agora)
         }
         if (!reelLiberado) return bloquear(agora, Acao.VOLTAR)
+        paginaAtual = pagina
         val inicial = paginaInicial ?: run {
             paginaInicial = pagina
             return Acao.NADA
         }
-        return if (pagina != inicial) bloquear(agora, Acao.VOLTAR) else Acao.NADA
+        if (pagina == inicial || destravando) return Acao.NADA
+        if (podeDestravar()) {
+            comecarADestravar()
+            return Acao.RETORNAR
+        }
+        return bloquear(agora, Acao.VOLTAR)
+    }
+
+    /** O Reel aberto está tocando: não precisa destravar. */
+    fun tocou() {
+        if (visualizadorAberto && !destravando) ouviuSom = true
+    }
+
+    /** Ainda vale a pena escutar se o Reel aberto toca. */
+    fun esperandoSom() = visualizadorAberto && podeDestravar()
+
+    /** O Reel abriu há um tempo e nada tocou. */
+    fun semSom(): Acao {
+        // Sem saber em que página abriu, não daria para conferir a volta.
+        if (!esperandoSom() || paginaInicial == null || paginaAtual != paginaInicial) return Acao.NADA
+        comecarADestravar()
+        return Acao.DESTRAVAR
+    }
+
+    /** O vaivém acabou. Se a volta falhou e ficou no Reel de um desconhecido, fecha. */
+    fun terminouDeDestravar(agora: Long): Acao {
+        if (!destravando) return Acao.NADA
+        destravando = false
+        return if (paginaAtual != paginaInicial) bloquear(agora, Acao.VOLTAR) else Acao.NADA
+    }
+
+    private fun podeDestravar() = reelLiberado && origem == Lugar.CONVERSA && !ouviuSom && !jaDestravou
+
+    private fun comecarADestravar() {
+        jaDestravou = true
+        destravando = true
+    }
+
+    private fun esquecerPaginas() {
+        paginaInicial = null
+        paginaAtual = null
+        ouviuSom = false
+        jaDestravou = false
+        destravando = false
     }
 
     private fun abriu(agora: Long): Acao {
         visualizadorAberto = true
-        paginaInicial = null
+        esquecerPaginas()
+        if (agora - paginaAoAbrirEm < 1500) {
+            paginaInicial = paginaAoAbrir
+            paginaAtual = paginaAoAbrir
+        }
         reelLiberado = origemLiberada()
         return if (reelLiberado) Acao.NADA else bloquear(agora, Acao.VOLTAR)
     }

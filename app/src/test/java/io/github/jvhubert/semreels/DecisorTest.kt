@@ -151,8 +151,77 @@ class DecisorTest {
         d.olhar(tela("thread_view_root" to false), 0)
         assertEquals(Acao.NADA, d.olhar(tela("clips_viewer_view_pager" to false), 100).acao)
         assertEquals(Acao.NADA, d.paginaDoVisualizador(0, 200))
+        d.tocou()
+        assertEquals(Acao.NADA, d.semSom())
         assertEquals(Acao.NADA, d.paginaDoVisualizador(0, 3000))
         assertEquals(Acao.VOLTAR, d.paginaDoVisualizador(1, 4000))
+    }
+
+    private fun reelDoChatParado() = Decisor(regras).also {
+        it.olhar(tela("thread_view_root" to false), 0)
+        it.olhar(tela("clips_viewer_view_pager" to false), 100)
+        it.paginaDoVisualizador(0, 200)
+    }
+
+    @Test
+    fun reelDoChatParadoDestravaUmaVezSo() {
+        val d = reelDoChatParado()
+        assertEquals(Acao.DESTRAVAR, d.semSom())
+        assertEquals(Acao.NADA, d.semSom())
+        assertEquals(Acao.NADA, d.paginaDoVisualizador(1, 2000)) // o próximo, só de passagem
+        assertEquals(Acao.NADA, d.paginaDoVisualizador(0, 2600))
+        assertEquals(Acao.NADA, d.terminouDeDestravar(3500))
+        assertEquals(Acao.NADA, d.semSom())
+        assertEquals(Acao.VOLTAR, d.paginaDoVisualizador(1, 9000)) // agora foi a pessoa
+    }
+
+    @Test
+    fun seAVoltaFalharFechaOReelDoDesconhecido() {
+        val d = reelDoChatParado()
+        d.semSom()
+        d.paginaDoVisualizador(1, 2000)
+        assertEquals(Acao.VOLTAR, d.terminouDeDestravar(3500))
+    }
+
+    @Test
+    fun arrastarNoReelParadoVoltaParaOReelDoAmigo() {
+        val d = reelDoChatParado()
+        assertEquals(Acao.RETORNAR, d.paginaDoVisualizador(1, 1000))
+        assertEquals(Acao.NADA, d.paginaDoVisualizador(0, 1800))
+        assertEquals(Acao.NADA, d.terminouDeDestravar(2700))
+        assertEquals(Acao.VOLTAR, d.paginaDoVisualizador(1, 6000))
+    }
+
+    @Test
+    fun reabrirOReelDoChatPodeDestravarDeNovo() {
+        val d = reelDoChatParado()
+        d.semSom()
+        d.terminouDeDestravar(3000)
+        d.olhar(tela("thread_view_root" to false), 4000)
+        d.olhar(tela("clips_viewer_view_pager" to false), 5000)
+        d.paginaDoVisualizador(0, 5100)
+        assertEquals(Acao.DESTRAVAR, d.semSom())
+    }
+
+    @Test
+    fun paginaAvisadaAntesDeOVisualizadorAparecerNaoSePerde() {
+        val d = Decisor(regras)
+        d.olhar(tela("thread_view_root" to false), 5000)
+        d.paginaDoVisualizador(0, 5100)
+        d.olhar(tela("thread_view_root" to false), 5150)
+        d.olhar(tela("clips_viewer_view_pager" to false), 5400)
+        assertEquals(Acao.DESTRAVAR, d.semSom())
+    }
+
+    @Test
+    fun soOReelDoChatDestrava() {
+        for (origem in listOf("row_feed_profile_header", "profile_header_container", "grid_card_layout_container")) {
+            val d = Decisor(regras)
+            d.olhar(tela(origem to false), 0)
+            d.olhar(tela("clips_viewer_view_pager" to false), 100)
+            d.paginaDoVisualizador(0, 200)
+            assertEquals(origem, Acao.NADA, d.semSom())
+        }
     }
 
     @Test

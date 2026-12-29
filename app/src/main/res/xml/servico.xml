@@ -2,12 +2,14 @@
 <!--
   packageNames: o serviço só recebe avisos do Instagram e do Nubank. Do Nubank, só usa "abriu",
   para se desligar (Banco.kt); a tela do banco nunca é lida.
+  canPerformGestures: arrastar para o próximo Reel e voltar, para destravar o Reel do chat (Decisor.kt).
   flagIncludeNotImportantViews: no modo detetive queremos ver a árvore inteira da tela.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled|typeViewClicked|typeViewLongClicked|typeViewFocused|typeViewSelected|typeViewTextChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
+    android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
     android:description="@string/servico_descricao"
     android:isAccessibilityTool="false"

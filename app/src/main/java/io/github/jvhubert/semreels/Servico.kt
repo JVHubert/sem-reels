@@ -1,10 +1,14 @@
 package io.github.jvhubert.semreels
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Path
 import android.graphics.Rect
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -36,6 +40,11 @@ class Servico : AccessibilityService() {
     private var ultimaOlhada = 0L
     private val olharAtrasado = Runnable { olhar() }
     private val vigia = Runnable { vigiar() }
+
+    /** Quando o Reel do chat abriu, ou 0 se não há nenhum esperando para tocar. */
+    private var esperandoDesde = 0L
+    private var mexeu = false
+    private val escuta = Runnable { escutar() }
 
     private var ultimaFoto = 0L
     private val fotoAtrasada = Runnable { foto("parou") }
@@ -80,6 +89,9 @@ class Servico : AccessibilityService() {
         }
 
         // Mudança de janela e toque: olha na hora. O resto (vídeo tocando, rolagem) no máximo a cada 250 ms.
+        if (e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && esperandoDesde > 0 && agora - esperandoDesde > 400) {
+            mexeu = true
+        }
         val urgente = e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
             e.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
@@ -106,6 +118,82 @@ class Servico : AccessibilityService() {
             capa.tirar()
         }
         executar(r.acao)
+        if (decisor.esperandoSom()) {
+            if (esperandoDesde == 0L) {
+                esperandoDesde = ultimaOlhada
+                mexeu = false
+                mao.postDelayed(escuta, 200)
+            }
+        } else {
+            esperandoDesde = 0L
+        }
+    }
+
+    // ---- Reel do chat que abre parado (ver Decisor) ----
+
+    /** Escuta se o Reel começou a tocar. Se passar do tempo em silêncio, destrava. */
+    private fun escutar() {
+        mao.removeCallbacks(escuta)
+        if (!pronto || esperandoDesde == 0L || Detetive.atual != null || Config.pausado(this)) return
+        if (temSom()) decisor.tocou()
+        if (!decisor.esperandoSom()) {
+            esperandoDesde = 0L
+            return
+        }
+        // Se a pessoa já tocou em algo (abriu os comentários, por exemplo), não arrasta por ela.
+        if (!mexeu && SystemClock.uptimeMillis() - esperandoDesde >= SILENCIO_MS && visualizadorNaFrente()) {
+            executar(decisor.semSom())
+        }
+        mao.postDelayed(escuta, 200)
+    }
+
+    /** Só diz se há mídia tocando no celular; o Android não conta de qual app. */
+    private fun temSom() = getSystemService(AudioManager::class.java).activePlaybackConfigurations
+        .any { it.audioAttributes.usage == AudioAttributes.USAGE_MEDIA }
+
+    private fun visualizadorNaFrente() = montarTela()?.algumVisivel(regras.visualizador) == true
+
+    private fun destravar() {
+        arrastar(paraOProximo = true) { esperarOProximo(SystemClock.uptimeMillis()) }
+    }
+
+    /** O próximo Reel precisa ter entrado de verdade antes da volta; o som dele é o sinal. */
+    private fun esperarOProximo(desde: Long) {
+        val passou = SystemClock.uptimeMillis() - desde
+        if (passou >= 400 && temSom() || passou >= 1500) {
+            retornar()
+        } else {
+            mao.postDelayed({ esperarOProximo(desde) }, 100)
+        }
+    }
+
+    private fun retornar() {
+        arrastar(paraOProximo = false) {
+            mao.postDelayed({ if (pronto) executar(decisor.terminouDeDestravar(SystemClock.uptimeMillis())) }, 900)
+        }
+    }
+
+    /** Arrasta o dedo no meio da tela. Só com o visualizador na frente, para não mexer em outra coisa. */
+    private fun arrastar(paraOProximo: Boolean, depois: () -> Unit) {
+        if (!pronto) return
+        val m = resources.displayMetrics
+        val x = m.widthPixels / 2f
+        val (de, ate) = if (paraOProximo) 0.64f to 0.21f else 0.30f to 0.73f
+        val caminho = Path().apply {
+            moveTo(x, m.heightPixels * de)
+            lineTo(x, m.heightPixels * ate)
+        }
+        val gesto = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(caminho, 0, 180))
+            .build()
+        val aviso = object : GestureResultCallback() {
+            override fun onCompleted(g: GestureDescription?) = depois()
+            // Cancelado (a pessoa pôs o dedo na tela): segue, e a conferência do fim decide.
+            override fun onCancelled(g: GestureDescription?) = depois()
+        }
+        if (!visualizadorNaFrente() || !dispatchGesture(gesto, aviso, mao)) {
+            executar(decisor.terminouDeDestravar(SystemClock.uptimeMillis()))
+        }
     }
 
     /** Monta a [Tela] com as janelas do Instagram. Null se o Instagram não está na frente. */
@@ -165,6 +253,15 @@ class Servico : AccessibilityService() {
     private fun executar(a: Acao) {
         when (a) {
             Acao.NADA -> return
+            Acao.DESTRAVAR -> {
+                destravar()
+                return
+            }
+            Acao.RETORNAR -> {
+                // Espera o arrastar da pessoa terminar de assentar.
+                mao.postDelayed({ esperarOProximo(SystemClock.uptimeMillis()) }, 100)
+                return
+            }
             Acao.VOLTAR -> performGlobalAction(GLOBAL_ACTION_BACK)
             Acao.IR_PARA_INICIO -> {
                 val inicio = regras.abaInicio.firstNotNullOfOrNull { id ->
@@ -288,6 +385,9 @@ class Servico : AccessibilityService() {
 
     companion object {
         private const val PREFIXO_ID = "com.instagram.android:id/"
+
+        /** Um Reel que toca começa em cerca de 0,2 s; a folga é para internet lenta. */
+        private const val SILENCIO_MS = 1300L
 
         /** O serviço rodando agora, para o botão do painel conseguir desligá-lo. */
         @Volatile
