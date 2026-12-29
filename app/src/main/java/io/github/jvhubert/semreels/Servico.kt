@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -44,6 +45,10 @@ class Servico : AccessibilityService() {
     /** Quando o Reel do chat abriu, ou 0 se não há nenhum esperando para tocar. */
     private var esperandoDesde = 0L
     private var mexeu = false
+
+    /** Quando o Instagram avisou que abriu a janela do visualizador, ou 0. */
+    private var janelaAbriuEm = 0L
+    private val procura = Runnable { procurarVisualizador() }
     private val escuta = Runnable { escutar() }
 
     private var ultimaFoto = 0L
@@ -92,6 +97,14 @@ class Servico : AccessibilityService() {
         if (e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && esperandoDesde > 0 && agora - esperandoDesde > 400) {
             mexeu = true
         }
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            e.className?.toString()?.endsWith(JANELA_DO_VISUALIZADOR) == true
+        ) {
+            janelaAbriuEm = agora
+            mao.removeCallbacks(procura)
+            mao.postDelayed(procura, 120)
+        }
+
         val urgente = e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
             e.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
@@ -120,9 +133,12 @@ class Servico : AccessibilityService() {
         executar(r.acao)
         if (decisor.esperandoSom()) {
             if (esperandoDesde == 0L) {
-                esperandoDesde = ultimaOlhada
+                // Conta desde que a janela abriu, não desde que ela foi vista.
+                esperandoDesde = if (ultimaOlhada - janelaAbriuEm < PROCURA_MS) janelaAbriuEm else ultimaOlhada
                 mexeu = false
-                mao.postDelayed(escuta, 200)
+                Log.i(TAG, "reel do chat visto em ${ultimaOlhada - esperandoDesde} ms")
+                mao.removeCallbacks(escuta)
+                mao.postDelayed(escuta, 50)
             }
         } else {
             esperandoDesde = 0L
@@ -131,20 +147,38 @@ class Servico : AccessibilityService() {
 
     // ---- Reel do chat que abre parado (ver Decisor) ----
 
+    /**
+     * Logo que a janela abre, a lista de janelas que o Android entrega ainda é a antiga, e um Reel
+     * parado não gera mais avisos. Por isso insiste, com a lista renovada, até o Reel aparecer.
+     */
+    private fun procurarVisualizador() {
+        mao.removeCallbacks(procura)
+        if (!pronto || Detetive.atual != null || Config.pausado(this)) return
+        if (esperandoDesde > 0 || SystemClock.uptimeMillis() - janelaAbriuEm > PROCURA_MS) return
+        if (Build.VERSION.SDK_INT >= 33) clearCache()
+        olhar()
+        if (esperandoDesde == 0L) mao.postDelayed(procura, 100)
+    }
+
     /** Escuta se o Reel começou a tocar. Se passar do tempo em silêncio, destrava. */
     private fun escutar() {
         mao.removeCallbacks(escuta)
         if (!pronto || esperandoDesde == 0L || Detetive.atual != null || Config.pausado(this)) return
-        if (temSom()) decisor.tocou()
+        if (temSom()) {
+            decisor.tocou()
+            if (!decisor.esperandoSom()) Log.i(TAG, "tocou em ${SystemClock.uptimeMillis() - esperandoDesde} ms")
+        }
         if (!decisor.esperandoSom()) {
             esperandoDesde = 0L
             return
         }
         // Se a pessoa já tocou em algo (abriu os comentários, por exemplo), não arrasta por ela.
         if (!mexeu && SystemClock.uptimeMillis() - esperandoDesde >= SILENCIO_MS && visualizadorNaFrente()) {
-            executar(decisor.semSom())
+            val a = decisor.semSom()
+            if (a != Acao.NADA) Log.i(TAG, "parado, destravando em ${SystemClock.uptimeMillis() - esperandoDesde} ms")
+            executar(a)
         }
-        mao.postDelayed(escuta, 200)
+        mao.postDelayed(escuta, 100)
     }
 
     /** Só diz se há mídia tocando no celular; o Android não conta de qual app. */
@@ -157,13 +191,13 @@ class Servico : AccessibilityService() {
         arrastar(paraOProximo = true) { esperarOProximo(SystemClock.uptimeMillis()) }
     }
 
-    /** O próximo Reel precisa ter entrado de verdade antes da volta; o som dele é o sinal. */
+    /** A volta só vale depois que o próximo Reel entrou. */
     private fun esperarOProximo(desde: Long) {
         val passou = SystemClock.uptimeMillis() - desde
-        if (passou >= 400 && temSom() || passou >= 1500) {
+        if (passou >= 120 && decisor.passouParaOutro() || passou >= 1500) {
             retornar()
         } else {
-            mao.postDelayed({ esperarOProximo(desde) }, 100)
+            mao.postDelayed({ esperarOProximo(desde) }, 40)
         }
     }
 
@@ -184,7 +218,7 @@ class Servico : AccessibilityService() {
             lineTo(x, m.heightPixels * ate)
         }
         val gesto = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(caminho, 0, 180))
+            .addStroke(GestureDescription.StrokeDescription(caminho, 0, 110))
             .build()
         val aviso = object : GestureResultCallback() {
             override fun onCompleted(g: GestureDescription?) = depois()
@@ -258,8 +292,7 @@ class Servico : AccessibilityService() {
                 return
             }
             Acao.RETORNAR -> {
-                // Espera o arrastar da pessoa terminar de assentar.
-                mao.postDelayed({ esperarOProximo(SystemClock.uptimeMillis()) }, 100)
+                esperarOProximo(SystemClock.uptimeMillis())
                 return
             }
             Acao.VOLTAR -> performGlobalAction(GLOBAL_ACTION_BACK)
@@ -386,8 +419,14 @@ class Servico : AccessibilityService() {
     companion object {
         private const val PREFIXO_ID = "com.instagram.android:id/"
 
-        /** Um Reel que toca começa em cerca de 0,2 s; a folga é para internet lenta. */
-        private const val SILENCIO_MS = 1300L
+        private const val TAG = "SemReels"
+
+        /** A janela em que o Instagram abre o Reel do chat. */
+        private const val JANELA_DO_VISUALIZADOR = "TransparentModalActivity"
+        private const val PROCURA_MS = 2500L
+
+        /** Medido no S25: um Reel que toca começa 0,1 a 0,2 s depois de abrir. */
+        private const val SILENCIO_MS = 600L
 
         /** O serviço rodando agora, para o botão do painel conseguir desligá-lo. */
         @Volatile

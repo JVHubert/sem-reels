@@ -20,7 +20,7 @@ data class Resposta(val acao: Acao, val capa: Caixa?)
  * - Prévia do toque longo: se abrir mesmo assim, fecha.
  * - Reel do chat que abre parado (defeito do Instagram 452, que acontece até com o Sem Reels
  *   desligado): só toca depois de passar para o próximo e voltar. O serviço faz isso uma vez por
- *   Reel aberto ([semSom]); se a pessoa arrastar antes, só a volta é feita.
+ *   Reel aberto ([semSom]); se a pessoa arrastar um Reel que ainda não tocou, só a volta é feita.
  */
 class Decisor(private val r: Regras) {
     var origem = Lugar.DESCONHECIDO
@@ -35,7 +35,7 @@ class Decisor(private val r: Regras) {
     private var paginaAoAbrir: Int? = null
     private var paginaAoAbrirEm = 0L
     private var ouviuSom = false
-    private var jaDestravou = false
+    private var tentativas = 0
     private var destravando = false
     private var ultimoBloqueio = Long.MIN_VALUE / 2
 
@@ -92,10 +92,13 @@ class Decisor(private val r: Regras) {
     /** Ainda vale a pena escutar se o Reel aberto toca. */
     fun esperandoSom() = visualizadorAberto && podeDestravar()
 
+    /** No meio do vaivém, o próximo Reel já entrou. */
+    fun passouParaOutro() = destravando && paginaAtual != paginaInicial
+
     /** O Reel abriu há um tempo e nada tocou. */
     fun semSom(): Acao {
         // Sem saber em que página abriu, não daria para conferir a volta.
-        if (!esperandoSom() || paginaInicial == null || paginaAtual != paginaInicial) return Acao.NADA
+        if (!esperandoSom() || tentativas > 0 || destravando || paginaInicial == null || paginaAtual != paginaInicial) return Acao.NADA
         comecarADestravar()
         return Acao.DESTRAVAR
     }
@@ -107,10 +110,10 @@ class Decisor(private val r: Regras) {
         return if (paginaAtual != paginaInicial) bloquear(agora, Acao.VOLTAR) else Acao.NADA
     }
 
-    private fun podeDestravar() = reelLiberado && origem == Lugar.CONVERSA && !ouviuSom && !jaDestravou
+    private fun podeDestravar() = reelLiberado && origem == Lugar.CONVERSA && !ouviuSom && tentativas < 2
 
     private fun comecarADestravar() {
-        jaDestravou = true
+        tentativas++
         destravando = true
     }
 
@@ -118,7 +121,7 @@ class Decisor(private val r: Regras) {
         paginaInicial = null
         paginaAtual = null
         ouviuSom = false
-        jaDestravou = false
+        tentativas = 0
         destravando = false
     }
 

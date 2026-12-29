@@ -172,6 +172,7 @@ class DecisorTest {
         assertEquals(Acao.NADA, d.paginaDoVisualizador(0, 2600))
         assertEquals(Acao.NADA, d.terminouDeDestravar(3500))
         assertEquals(Acao.NADA, d.semSom())
+        d.tocou()
         assertEquals(Acao.VOLTAR, d.paginaDoVisualizador(1, 9000)) // agora foi a pessoa
     }
 
@@ -189,7 +190,23 @@ class DecisorTest {
         assertEquals(Acao.RETORNAR, d.paginaDoVisualizador(1, 1000))
         assertEquals(Acao.NADA, d.paginaDoVisualizador(0, 1800))
         assertEquals(Acao.NADA, d.terminouDeDestravar(2700))
+        d.tocou()
         assertEquals(Acao.VOLTAR, d.paginaDoVisualizador(1, 6000))
+    }
+
+    @Test
+    fun seODestravarSozinhoFalharArrastarAindaTrazDeVoltaUmaVez() {
+        val d = reelDoChatParado()
+        d.semSom()
+        assertFalse(d.passouParaOutro())
+        d.paginaDoVisualizador(1, 1000)
+        assertTrue(d.passouParaOutro())
+        d.paginaDoVisualizador(0, 1300)
+        d.terminouDeDestravar(2000)
+        assertEquals(Acao.RETORNAR, d.paginaDoVisualizador(1, 4000))
+        d.paginaDoVisualizador(0, 4400)
+        d.terminouDeDestravar(5000)
+        assertEquals(Acao.VOLTAR, d.paginaDoVisualizador(1, 8000)) // sem repetir para sempre
     }
 
     @Test
